@@ -331,7 +331,7 @@ a.cuadro.c4:hover{border-color:var(--noche)}
 
 /* Puntaje */
 .puntaje-chip{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:24px;padding:0 7px;border-radius:12px;font:700 12.5px 'Work Sans';font-variant-numeric:tabular-nums;background:#E6EAF0;color:var(--gris);flex:none}
-.puntaje-chip.caliente{background:var(--naranja);color:var(--noche)}
+.puntaje-chip.caliente{background:var(--verde);color:var(--blanco)}
 .puntaje-chip.tibio{background:var(--azul-f);color:var(--azul)}
 .wa-chat .linea1 .puntaje-chip{height:20px;min-width:28px;font-size:11px}
 
