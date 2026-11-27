@@ -146,6 +146,19 @@ window.DATOS = {
     { nombre: 'Lucía Vera', auto: 'kangoo19', motivo: 'Financiación' }
   ],
 
+  // Pedidos sin stock: preguntaron por un auto que no había. «dias»: hace cuántos días preguntó.
+  // Cuando entra al stock uno que coincide (mismo modelo, año en el rango, hasta 10 % arriba del presupuesto), aparece en Coincidencias.
+  pedidos: [
+    { id: 'p1', nombre: 'Javier Luna', chat: 'c3', tel: '358 ••• 1170', marca: 'Ford', modelo: 'Ranger', desde: 2016, hasta: 2019, presupuesto: 27000000, dias: 0, canal: 'Instagram', nota: 'Entrega una EcoSport' },
+    { id: 'p2', nombre: 'Nicolás Ferrer', tel: '351 ••• 2290', marca: 'Ford', modelo: 'Ranger', desde: 2017, hasta: 2020, presupuesto: 30000000, dias: 9, canal: 'Instagram', nota: 'La quiere para el campo' },
+    { id: 'p3', nombre: 'Raúl Herrera', tel: '353 ••• 6104', marca: 'Ford', modelo: 'Ranger', desde: 2015, hasta: 2018, presupuesto: 27000000, dias: 45, canal: 'WhatsApp', nota: 'Paga contado' },
+    { id: 'p4', nombre: 'Micaela Bustos', tel: '351 ••• 9035', marca: 'Peugeot', modelo: '208', desde: 2019, hasta: 2022, presupuesto: 20000000, dias: 30, canal: 'Marketplace', nota: 'Primer auto, financiado' },
+    { id: 'p5', nombre: 'Ramiro Castro', tel: '358 ••• 1176', marca: 'Peugeot', modelo: '208', desde: 2018, hasta: 2021, presupuesto: 19000000, dias: 75, canal: 'WhatsApp', nota: 'Entrega un Fiat Uno 2012' },
+    { id: 'p6', nombre: 'Agustina Rey', tel: '351 ••• 4418', marca: 'Volkswagen', modelo: 'Gol Trend', desde: 2017, hasta: 2019, presupuesto: 12500000, dias: 25, canal: 'Mercado Libre', nota: 'Lo quiere para trabajar' },
+    { id: 'p7', nombre: 'Daniela Bianchi', tel: '351 ••• 3318', marca: 'Chevrolet', modelo: 'Onix', desde: 2019, hasta: 2022, presupuesto: 16000000, dias: 12, canal: 'WhatsApp', nota: 'Pregunta por cuotas' },
+    { id: 'p8', nombre: 'Cecilia Molina', tel: '351 ••• 6672', marca: 'Toyota', modelo: 'SW4', desde: 2018, hasta: 2021, presupuesto: 38000000, dias: 60, canal: 'Instagram', nota: 'Entrega una Hilux 2015' }
+  ],
+
   // Lista de papeles por operación: los del auto que vendemos y, si hay, los del usado que entrega el cliente.
   papelesUsado: ['Título del usado', 'Cédula del usado', 'Formulario 08 firmado por el cliente', 'Informe de dominio del usado', 'Libre deuda del usado', 'Verificación policial del usado'],
   papeles: [

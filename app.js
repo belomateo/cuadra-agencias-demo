@@ -1,7 +1,7 @@
 // Demo navegable de Cuadra · Agencias. Sin backend: todo sale de datos.js y se guarda en el navegador.
 (function () {
   const D = window.DATOS;
-  const CLAVE = 'cuadra-agencias-demo-v2';
+  const CLAVE = 'cuadra-agencias-demo-v3';
   const $ = (s, el = document) => el.querySelector(s);
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const plata = (n) => (n < 0 ? '− ' : '') + '$ ' + Math.round(Math.abs(n)).toLocaleString('es-AR');
@@ -19,7 +19,7 @@
     tamano: 'mediana', chatSel: 'c2', filtro: 'todos', busca: '', papelSel: 'p1', stockSub: 'lista', plataSub: 'caja', cfgSub: 'bitacora',
     intVista: 'lista', intFiltro: 'todos', tipo: 'todos', parados: false, ronda: 0, simuladas: 0, buscaAmigos: '', amigoSel: 'sur',
     buscaDeudor: '', deudorSel: 'v2', mesSel: 'Octubre', catFiltro: 'Todas',
-    chats: copia(D.chats), interesados: copia(D.interesados), perdidos: copia(D.perdidos), papeles: copia(D.papeles), cobros: copia(D.cobros),
+    chats: copia(D.chats), interesados: copia(D.interesados), perdidos: copia(D.perdidos), pedidos: copia(D.pedidos), avisados: {}, listos: [], papeles: copia(D.papeles), cobros: copia(D.cobros),
     movimientos: copia(D.caja.movimientos), categorias: copia(D.caja.categorias), prompt: D.prompt, conexiones: copia(D.conexiones),
     tasa: { marca: 'Fiat', modelo: 'Palio', anio: 2014, km: 110000, estado: 'Bueno' }
   });
@@ -28,29 +28,32 @@
   S._escribiendo = null;
   // Autos cargados en la demo: viven en el navegador y se suman al stock de ejemplo.
   (S.autosNuevos || []).forEach((a) => { D.stock.unshift(a); D.patentes[a.id] = a.patente; });
+  // Autos que en la demo terminaron la preparación: pasan a disponibles.
+  S.listos.forEach((id) => { const a = auto(id); if (a) a.estado = 'Disponible'; });
+  D.preparacion = D.preparacion.filter((p) => !S.listos.includes(p.auto));
   // Enlace por plan: ...?plan=chica | mediana | grande
   const planUrl = (location.search.match(/[?&]plan=(chica|mediana|grande)\b/) || [])[1];
   if (planUrl) S.tamano = planUrl;
   const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify(S)); } catch (e) { /* sin almacenamiento: la demo sigue igual */ } };
 
-  // ---------- Pestañas y tamaños (máximo 8; Configuración va en la ruedita) ----------
+  // ---------- Pestañas y tamaños (máximo 8; Configuración y Equipo van en la ruedita) ----------
   const NIVEL = { chica: 1, mediana: 2, grande: 3 };
   const TABS = [
     { id: 'inicio', t: 'Inicio', n: 1 },
     { id: 'conversaciones', t: 'Conversaciones', corto: 'Chats', n: 1 },
     { id: 'interesados', t: 'Interesados', n: 1 },
     { id: 'stock', t: 'Stock y tasación', corto: 'Stock', n: 1 },
+    { id: 'coincidencias', t: 'Coincidencias', n: 1 },
     { id: 'papeles', t: 'Papeles y entrega', corto: 'Papeles', n: 2 },
     { id: 'plata', t: 'Caja y cobros', corto: 'Plata', n: 2 },
-    { id: 'metricas', t: 'Métricas', n: 2 },
-    { id: 'equipo', t: 'Equipo', n: 3 }
+    { id: 'metricas', t: 'Métricas', n: 2 }
   ];
   const visibles = () => TABS.filter((t) => t.n <= NIVEL[S.tamano]);
   const visible = (id) => visibles().some((t) => t.id === id);
   const BAJADA = {
     interesados: 'Ordenados por puntaje: arriba, los que están listos para comprar', stock: 'Unidades, preparación, tasación y concesionarios amigos',
     papeles: 'Los papeles de cada venta y del usado que entrega el cliente', plata: 'La caja a tu manera, lo que te deben y los meses anteriores',
-    metricas: 'El asistente y los vendedores, y lo que quedó pendiente en cada panel', equipo: 'Quién recibe cada interesado', configuracion: 'Lo que hace el asistente, cómo habla y con qué se conecta'
+    metricas: 'El asistente y los vendedores, y lo que quedó pendiente en cada panel', coincidencias: 'Los que pidieron un auto que no tenías, cruzados con lo que entra al stock', configuracion: 'Lo que hace el asistente, cómo habla y con qué se conecta'
   };
 
   // Grilla 2x2: cada pestaña llena un cuadro distinto (rota y se repite); la activa llena los cuatro.
@@ -86,6 +89,12 @@
   const temperatura = (p) => (p >= UMBRAL ? ['Caliente', 'na'] : p >= 50 ? ['Tibio', ''] : ['Frío', 'gr']);
   const puntajeChip = (p) => `<span class="puntaje-chip ${p >= UMBRAL ? 'caliente' : p >= 50 ? 'tibio' : 'frio'}" title="Puntaje">${p}</span>`;
   const subtabs = (actual, items, attr) => `<div class="subtabs" role="tablist">${items.map(([k, l]) => `<button role="tab" aria-selected="${actual === k}" data-${attr}="${k}" class="${actual === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  const dato = (k, v) => `<div class="dato"><span>${k}</span><span>${esc(v)}</span></div>`;
+  // Íconos de la parte de chats, de trazo fino como los de WhatsApp Web.
+  const svg = (d, px = 22) => `<svg viewBox="0 0 24 24" width="${px}" height="${px}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const ICO = { lupa: svg('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>', 18), mas: svg('<path d="M12 5v14M5 12h14"/>', 24), atras: svg('<path d="M20 12H5m6-7-7 7 7 7"/>'),
+    info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.6v.01"/>'), cerrar: svg('<path d="M6 6l12 12M18 6 6 18"/>'), nuevo: svg('<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>', 16),
+    prueba: svg('<path d="M8 5v14l11-7z"/>', 14), enviar: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M3.4 20.4 20.9 12 3.4 3.6v6.6l12.5 1.8-12.5 1.8z"/></svg>' };
 
   function aviso(txt) {
     const el = $('#aviso');
@@ -112,6 +121,16 @@
   const ganancia = () => ingresos() - egresos();
   const prepTotal = (p) => p.trabajos.reduce((s, t) => s + t[1], 0);
   const parados = () => D.stock.filter((a) => a.dias > 60 && a.estado === 'Disponible');
+  // Coincidencias: pedidos de autos que no había, contra el stock. Mismo modelo, año en el rango y hasta 10 % arriba del presupuesto.
+  const norm = (t) => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+  const encaja = (a, p) => norm(a.marca) === norm(p.marca) && norm(a.modelo).split(' ')[0] === norm(p.modelo).split(' ')[0]
+    && a.anio >= p.desde && a.anio <= p.hasta && a.precio <= p.presupuesto * 1.1;
+  // Cada auto (el que entró hace menos, primero) con los que lo pidieron, del que preguntó hace menos al que preguntó hace más.
+  const cruce = (estado) => D.stock.filter((a) => a.estado === estado).sort((x, y) => x.dias - y.dias)
+    .map((a) => ({ a, quienes: S.pedidos.filter((p) => encaja(a, p)).sort((x, y) => x.dias - y.dias) })).filter((x) => x.quienes.length);
+  const porAvisar = () => new Set(cruce('Disponible').flatMap((x) => x.quienes.filter((p) => !S.avisados[p.id]).map((p) => p.id))).size;
+  const hace = (d) => (d === 0 ? 'hoy' : d === 1 ? 'ayer' : `hace ${d} días`);
+  const busca = (p) => `${p.marca} ${p.modelo} ${p.desde === p.hasta ? p.desde : p.desde + ' a ' + p.hasta}`;
 
   // ---------- Vistas ----------
   const V = {};
@@ -119,7 +138,7 @@
   // ----- Inicio: los 4 cuadros -----
   V.inicio = () => {
     const med = NIVEL[S.tamano] >= 2;
-    const L = listos();
+    const L = listos(), pa = porAvisar();
     const disp = D.stock.filter((a) => a.estado === 'Disponible').length;
     const prep = D.preparacion;
     const totalPrep = prep.reduce((s, p) => s + prepTotal(p), 0);
@@ -136,6 +155,7 @@
     const tareas = [
       ...seguirHoy().map((i) => [`Seguimiento del día ${i.hoy} a ${i.nombre}`, nombreAuto(auto(i.auto)), '#/interesados', chip('Seguir', 'na')]),
       ...sinResponder().map((c) => [`${c.nombre} espera respuesta`, c.mensajes[c.mensajes.length - 1].txt, '#/conversaciones/' + c.id, chip('Sin responder', 'ro')]),
+      ...(pa ? [[`${pa} ${pa === 1 ? 'cliente espera' : 'clientes esperan'} que les avises`, 'Pidieron un auto que no tenías y ya entró', '#/coincidencias', chip('Coincidencias', 'na')]] : []),
       ...(med ? S.papeles.filter((p) => p.pasos.some((x) => x[1] === 'problema')).map((p) => [`${nombreAuto(auto(p.auto))}: papeles con problema`, p.alerta || 'Revisar el paso marcado', '#/papeles/' + p.id, chip('Papeles', 'ro')]) : []),
       ...(med ? S.papeles.filter((p) => p.atrasada).map((p) => [`Papeles de ${p.comprador}: ${p.atrasada} días`, 'El turno en el registro sigue sin fecha', '#/papeles/' + p.id, chip('Atrasado', 'na')]) : []),
       ...(med ? vencido().map(({ v, p }) => [`Cuota vencida de ${v.comprador}`, `${p[1]} · ${plata(p[2])}`, '#/plata/cobros', chip('Vencida', 'ro')]) : []),
@@ -180,15 +200,15 @@
 
   function itemChat(c) {
     const ult = [...c.mensajes].reverse().find((m) => m.de !== 'sis') || c.mensajes[c.mensajes.length - 1];
-    const pref = ult.de === 'asis' ? 'Asistente: ' : ult.de === 'vend' ? 'Vos: ' : '';
-    const est = c.estado === 'asistente' ? '<span class="marca-asis">● Atiende el asistente</span>' : c.estado === 'derivado' ? `<span class="marca-asis" style="color:#2E6E5E">● Lo sigue ${esc(vend(c.ficha.vendedor))}</span>` : c.estado === 'sin_responder' ? '<span class="marca-asis" style="color:#B4232B">● Sin responder</span>' : '<span class="marca-asis" style="color:#5B6478">● Lo atiende el equipo</span>';
-    return `<button class="wa-chat ${c.id === S.chatSel ? 'on' : ''}" data-chat="${c.id}">${avatar(c.nombre)}
+    const pref = ult.de === 'asis' ? 'Asistente: ' : '';
+    const tilde = ult.de === 'asis' || ult.de === 'vend' ? `<span class="tilde ${ult.leido !== false ? 'leido' : ''}" aria-hidden="true">✓✓</span> ` : '';
+    return `<button class="wa-chat ${c.id === S.chatSel ? 'on' : ''}" data-chat="${c.id}">${avatar(c.nombre, 49)}
       <span class="med"><span class="linea1"><b>${esc(c.nombre)}</b><span class="h ${c.noLeidos ? 'nueva' : ''}">${esc(c.hora)}</span></span>
-      <span class="linea1"><span class="ult">${esc(pref + previa(ult))}</span>${c.noLeidos ? `<span class="burbuja-n">${c.noLeidos}</span>` : ''}</span>
-      <span class="linea1">${est}${puntajeChip(c.ficha.puntaje)}</span></span></button>`;
+      <span class="linea1"><span class="ult">${tilde}${esc(pref + previa(ult))}</span><span class="der">${puntajeChip(c.ficha.puntaje)}${c.noLeidos ? `<span class="burbuja-n">${c.noLeidos}</span>` : ''}</span></span></span></button>`;
   }
 
-  function burbuja(m) {
+  // cola: primera burbuja de una tanda del mismo que escribe (lleva la puntita, como en WhatsApp).
+  function burbuja(m, cola) {
     if (m.de === 'sis') return `<div class="msg-sis">${esc(m.txt)}<span>${esc(m.hora)}</span></div>`;
     const cls = m.de === 'cli' ? 'cli' : m.de === 'asis' ? 'asis' : 'yo';
     const tilde = m.de === 'cli' ? '' : `<span class="tilde ${m.leido !== false ? 'leido' : ''}" aria-label="${m.leido !== false ? 'Leído' : 'Enviado'}">✓✓</span>`;
@@ -196,23 +216,26 @@
     if (m.tipo === 'foto') cuerpo = `<span class="msg-foto">${foto(auto(m.auto))}</span>${m.txt ? `<span class="pie">${esc(m.txt)}</span>` : ''}`;
     if (m.tipo === 'fotoCliente') cuerpo = `<span class="msg-foto cliente"><span aria-hidden="true">📷</span><span>${esc(m.txt)}</span></span>`;
     if (m.tipo === 'audio') cuerpo = `<span class="msg-audio"><span class="play" aria-hidden="true">▶</span><span class="onda" aria-hidden="true">${'<i></i>'.repeat(26)}</span><span class="dur">${esc(m.dur)}</span></span><span class="transcripcion"><b>Transcripción</b> ${esc(m.txt)}</span>`;
-    return `<div class="msg ${cls} ${m.tipo ? 'con-' + m.tipo : ''}">${m.de === 'asis' ? '<span class="por">Respondido por el asistente</span>' : ''}${cuerpo}<span class="meta">${esc(m.hora)}${tilde}</span></div>`;
+    return `<div class="msg ${cls} ${cola ? 'cola' : ''} ${m.tipo ? 'con-' + m.tipo : ''}">${m.de === 'asis' && cola ? '<span class="por">Respondido por el asistente</span>' : ''}${cuerpo}<span class="meta">${esc(m.hora)}${tilde}</span></div>`;
   }
   function burbujas(c, escribiendo) {
-    let fecha = '';
-    return c.mensajes.map((m) => { const sep = m.fecha !== fecha ? `<span class="fecha-sep">${esc(m.fecha)}</span>` : ''; fecha = m.fecha; return sep + burbuja(m); }).join('')
-      + (escribiendo ? '<div class="escribiendo">El asistente está escribiendo…</div>' : '');
+    let fecha = '', antes = '';
+    return c.mensajes.map((m) => {
+      const sep = m.fecha !== fecha ? `<span class="fecha-sep">${esc(m.fecha)}</span>` : '';
+      const cola = !!sep || m.de !== antes; fecha = m.fecha; antes = m.de;
+      return sep + burbuja(m, cola);
+    }).join('') + (escribiendo ? '<div class="escribiendo"><i></i><i></i><i></i></div>' : '');
   }
 
   function fichaChat(c) {
     const f = c.ficha, a = auto(f.auto), [temp, tc] = temperatura(f.puntaje);
     const n = { Consulta: 1, 'Visita o prueba': 2, 'Seña': 3 }[f.etapa] || 1;
-    const u = f.usadoDet;
-    const dato = (k, v) => `<div class="dato"><span>${k}</span><span>${esc(v)}</span></div>`;
-    return `<div class="ficha-top">${avatar(c.nombre, 56)}<div><h3>${esc(c.nombre)}</h3><span class="mono">${esc(c.tel)} · ${esc(c.canal)}</span></div></div>
+    const u = f.usadoDet, p = S.pedidos.find((x) => x.chat === c.id);
+    return `<div class="ficha-top">${avatar(c.nombre, 88)}<div><h3>${esc(c.nombre)}</h3><span class="mono">${esc(c.tel)} · ${esc(c.canal)}</span></div></div>
       <section class="ficha-bloque"><div class="puntaje"><b>${f.puntaje}</b><div class="puntaje-der"><div class="barra-p"><div style="width:${f.puntaje}%"></div><span style="left:${UMBRAL}%"></span></div><span class="mono">${chip(temp, tc)} pasa a un vendedor desde ${UMBRAL}</span></div></div></section>
       <section class="ficha-bloque"><span class="lbl">Le interesa</span>${a ? `<div class="auto-mini">${foto(a)}<span><b>${esc(nombreAuto(a))}</b><br><span class="mono">${plata(a.precio)} · ${a.km.toLocaleString('es-AR')} km</span><br>${patente(a.id)}</span></div>` : '<p class="mono">Todavía no eligió</p>'}</section>
       <section class="ficha-bloque"><span class="lbl">Qué busca</span>${dato('Presupuesto', f.presupuesto || '—')}${dato('Cómo paga', f.pago)}${dato('Entrega', f.anticipo || '—')}${dato('Cuotas', f.cuotas || '—')}${dato('Para cuándo', f.plazo || '—')}</section>
+      ${p ? `<section class="ficha-bloque"><span class="lbl">Pidió sin stock</span>${dato('Busca', busca(p))}${dato('Hasta', plata(p.presupuesto))}${dato('Aviso', S.avisados[p.id] ? 'Enviado ' + S.avisados[p.id] : 'Pendiente')}<a class="btn sec chico" href="#/coincidencias" style="margin-top:8px">Ver en Coincidencias</a></section>` : ''}
       <section class="ficha-bloque"><span class="lbl">Usado que entrega</span>${u ? `${dato('Auto', u.desc)}${dato('Kilómetros', u.km)}${dato('Estado', u.estado)}${dato('Fotos', u.fotos ? u.fotos + ' recibidas' : 'Ninguna todavía')}${dato('Tasación', u.tasacion)}<a class="btn sec chico" href="#/stock/tasar" style="margin-top:8px">Tasar este usado</a>` : '<p class="mono">No entrega usado</p>'}</section>
       <section class="ficha-bloque"><span class="lbl">La persona</span>${dato('Zona', f.zona || '—')}${dato('Llegó por', f.origen || c.canal)}${dato('Primera consulta', f.primera || '—')}</section>
       <section class="ficha-bloque"><span class="lbl">Etapa y vendedor</span><div class="dato"><span>Etapa</span><span>${avance(n, f.etapa)}</span></div>
@@ -225,7 +248,7 @@
     if (param && S.chats.some((c) => c.id === param)) S.chatSel = param;
     const c = S.chats.find((x) => x.id === S.chatSel);
     if (c && c.noLeidos && param) { c.noLeidos = 0; guardar(); }
-    const filtros = [['todos', 'Todos'], ['sin_responder', 'Sin responder'], ['calientes', `Calientes (${UMBRAL}+)`], ['asistente', 'Atiende el asistente']];
+    const filtros = [['todos', 'Todos'], ['sin_responder', 'Sin responder'], ['calientes', `Calientes ${UMBRAL}+`], ['asistente', 'Asistente']];
     let banda = '';
     if (c) {
       if (c.estado === 'prueba') banda = `<div class="banda"><span><b>Modo prueba.</b> Escribí como comprador: contesta el asistente de verdad, con el stock de la agencia.</span><span class="banda-btns"><button class="btn chico" data-accion="prueba-reiniciar">Empezar de nuevo</button><button class="btn sec chico" data-accion="prueba-clave">Cambiar clave</button></span></div>`;
@@ -235,24 +258,27 @@
       else if (c.estado === 'derivado') banda = `<div class="banda tomada"><span>La ficha se le mandó a <b>${esc(vend(c.ficha.vendedor))}</b>, que le escribe desde su número. El asistente está en pausa.</span><button class="btn sec chico" data-accion="devolver">Devolver al asistente</button></div>`;
       else banda = `<div class="banda"><span>Esperando respuesta.</span><button class="btn chico na" data-accion="asistir">Que conteste el asistente</button></div>`;
     }
+    const escribe = c && S._escribiendo === c.id;
+    const estado = c && (escribe ? 'escribiendo…' : { asistente: 'Atiende el asistente', derivado: 'Lo sigue ' + vend(c.ficha.vendedor), sin_responder: 'Sin responder', atendido: 'Lo atendés vos', prueba: 'Vos sos el comprador' }[c.estado] || c.canal);
     return `<div class="wa ${param ? 'abierto' : ''}" id="wa">
       <section class="wa-lista" aria-label="Chats">
-        <div class="wa-cab"><input class="wa-buscar" id="buscar" placeholder="Buscar un chat o un mensaje" value="${esc(S.busca)}" aria-label="Buscar">
+        <div class="wa-cab"><div class="wa-titulo"><h2>Chats</h2><span class="wa-acciones"><button class="wa-pill" data-accion="simular">${ICO.nuevo}Nueva consulta</button><button class="wa-pill" data-accion="prueba">${ICO.prueba}Modo prueba</button></span></div>
+          <label class="wa-buscar">${ICO.lupa}<input id="buscar" placeholder="Buscar un chat o un mensaje" value="${esc(S.busca)}" aria-label="Buscar"></label>
           <div class="wa-filtros">${filtros.map(([k, l]) => `<button data-filtro="${k}" class="${S.filtro === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-        <button class="btn na wa-sim" data-accion="simular">Nueva consulta</button>
-        <button class="btn sec wa-sim" data-accion="prueba">Modo prueba: hablale al asistente</button>
         <div class="wa-chats" id="chats">${listaChats().map(itemChat).join('') || '<p class="vacio">No hay chats con ese filtro.</p>'}</div>
       </section>
       <section class="wa-centro" aria-label="Chat">${c ? `
-        <div class="wa-centro-cab"><button class="btn sec chico volver" data-accion="volver" aria-label="Volver a la lista">←</button>${avatar(c.nombre, 38)}
-          <span class="med"><b>${esc(c.nombre)}</b><small>${esc(c.canal)} · ${esc(c.tel)}</small></span>
-          ${puntajeChip(c.ficha.puntaje)}<button class="btn sec chico ver-ficha" data-accion="ficha">Ficha</button></div>
-        <div class="wa-msgs" id="msgs">${burbujas(c, S._escribiendo === c.id)}</div>
+        <div class="wa-centro-cab"><button class="wa-ico volver" data-accion="volver" aria-label="Volver a la lista">${ICO.atras}</button>
+          <button class="wa-quien" data-accion="ficha" aria-label="Info. del contacto">${avatar(c.nombre, 40)}<span class="med"><b>${esc(c.nombre)}</b><small class="${escribe ? 'escribe' : ''}">${esc(estado)}</small></span></button>
+          ${puntajeChip(c.ficha.puntaje)}<button class="wa-ico ver-ficha" data-accion="ficha" aria-label="Info. del contacto">${ICO.info}</button></div>
+        <div class="wa-msgs" id="msgs">${burbujas(c, escribe)}</div>
         ${banda}
-        <div class="wa-rapidas"><button class="rapida-accion" data-accion="mandar-fotos">📷 Mandar fotos del auto</button><button class="rapida-accion" data-accion="mandar-seguimiento">↻ Mandar seguimiento</button>${D.respuestasRapidas.map((r) => `<button data-rapida="${esc(r)}">${esc(r)}</button>`).join('')}</div>
-        <form class="wa-escribir" id="escribir"><input id="texto" placeholder="Escribí un mensaje" autocomplete="off" aria-label="Mensaje"><button aria-label="Enviar">➤</button></form>`
+        <div class="wa-pie">
+          <div class="wa-rapidas" id="rapidas"><button class="rapida-accion" data-accion="mandar-fotos">📷 Mandar fotos del auto</button><button class="rapida-accion" data-accion="mandar-seguimiento">↻ Mandar seguimiento</button>${D.respuestasRapidas.map((r) => `<button data-rapida="${esc(r)}">${esc(r)}</button>`).join('')}</div>
+          <form class="wa-escribir" id="escribir"><button type="button" class="wa-ico" data-accion="rapidas" aria-label="Fotos, seguimiento y respuestas rápidas">${ICO.mas}</button><input id="texto" placeholder="Escribí un mensaje" autocomplete="off" aria-label="Mensaje"><button class="wa-enviar" aria-label="Enviar">${ICO.enviar}</button></form>
+        </div>`
       : '<div class="wa-vacio"><b>Elegí un chat</b><span>O tocá «Nueva consulta» para ver al asistente en acción.</span></div>'}</section>
-      <aside class="wa-ficha" aria-label="Ficha del interesado">${c ? `<button class="btn sec chico ver-ficha" data-accion="ficha" style="align-self:flex-end">Cerrar</button>` + fichaChat(c) : ''}</aside>
+      <aside class="wa-ficha" aria-label="Info. del contacto">${c ? `<div class="wa-ficha-cab"><button class="wa-ico" data-accion="ficha" aria-label="Cerrar">${ICO.cerrar}</button><b>Info. del contacto</b></div><div class="wa-ficha-cuerpo">${fichaChat(c)}</div>` : ''}</aside>
     </div>`;
   };
 
@@ -709,6 +735,58 @@ ${otros}`;
       </div>`;
   };
 
+  // ----- Coincidencias: quién pidió un auto que no había, y ya entró -----
+  const textoAviso = (p, a) => {
+    const [un, lo] = a.tipo === 'auto' ? ['un', 'lo'] : ['una', 'la'];
+    return `Hola ${primerNombre(p.nombre)}, cómo va? Te escribo de ${D.agencia}. Nos habías preguntado por ${un} ${p.modelo} y acaba de entrar ${un}: ${[a.marca, a.modelo, a.version, a.anio].filter(Boolean).join(' ')}, ${a.km.toLocaleString('es-AR')} km, a ${plata(a.precio)}. Te paso fotos o venís a ver${lo}?`;
+  };
+  function filaPedido(p, a) {
+    const ok = S.avisados[p.id];
+    return `<li class="coin-fila">${avatar(p.nombre, 38)}<span class="coin-quien"><b>${esc(p.nombre)}</b><span class="mono">${esc(busca(p))} · hasta ${millones(p.presupuesto)} · ${esc(p.canal)}</span>${p.nota ? `<span class="coin-nota">${esc(p.nota)}</span>` : ''}</span>
+      <span class="coin-cuando ${p.dias <= 7 ? 'reciente' : ''}">Preguntó ${hace(p.dias)}</span>
+      <span class="coin-acc">${a ? (ok ? chip('Avisado ' + ok, 've') : `<button class="btn chico" data-avisar="${p.id}" data-auto="${a.id}">Avisarle</button>`) : ''}<button class="btn sec chico" data-pedido="${p.id}">Ver ficha</button></span></li>`;
+  }
+  V.coincidencias = () => {
+    const ya = cruce('Disponible'), pronto = cruce('En preparación');
+    const conAuto = new Set(ya.flatMap((x) => x.quienes.map((p) => p.id)));
+    const enCamino = new Set(pronto.flatMap((x) => x.quienes.map((p) => p.id)));
+    const esperan = S.pedidos.filter((p) => !conAuto.has(p.id) && !enCamino.has(p.id)).sort((x, y) => x.dias - y.dias);
+    const cuenta = {};
+    S.pedidos.forEach((p) => { const k = `${p.marca} ${p.modelo}`; cuenta[k] = (cuenta[k] || 0) + 1; });
+    const n = porAvisar();
+    const tarjeta = ({ a, quienes }, listo) => {
+      const faltan = quienes.filter((p) => !S.avisados[p.id]).length;
+      return `<article class="caja coin ${listo ? '' : 'pronto'}">
+        <div class="coin-cab">${foto(a, 'coin-foto')}<span class="coin-auto"><b>${esc(nombreAuto(a))}</b><span class="mono">${esc(a.version)} · ${a.km.toLocaleString('es-AR')} km · ${plata(a.precio)}</span>${patente(a.id)}</span>
+          ${listo ? chip('En stock', 've') : chip('En preparación', 'na')}</div>
+        <span class="lbl">${listo ? `Coinciden ${quienes.length} ${quienes.length === 1 ? 'pedido' : 'pedidos'}` : `${quienes.length} ${quienes.length === 1 ? 'pedido espera' : 'pedidos esperan'} que salga del taller`} · del más reciente al más viejo</span>
+        <ol class="coin-lista">${quienes.map((p) => filaPedido(p, listo ? a : null)).join('')}</ol>
+        ${listo ? (faltan > 1 ? `<div class="coin-pie"><button class="btn" data-avisartodos="${a.id}">Avisar a los ${faltan}</button></div>` : '') : `<div class="coin-pie"><button class="btn na" data-listo="${a.id}">Terminó la preparación</button></div>`}</article>`;
+    };
+    return tira([['Para avisar', n, '', n > 0], ['Pedidos anotados', S.pedidos.length], ['Ya tienen auto', conAuto.size], ['Siguen esperando', S.pedidos.length - conAuto.size]])
+      + `<details class="explica"><summary>Cómo funciona</summary><div class="explica-cuerpo">
+        <p>Cuando alguien pregunta por un auto que no tenés (o que está en el taller), el asistente lo anota acá: qué modelo busca, de qué años y hasta cuánto paga.</p>
+        <p>Cuando cargás uno que coincide, o termina la preparación, aparece arriba con la lista de los que lo pidieron: primero el que preguntó hace menos, después el que preguntó hace más. Coincide si es el mismo modelo, el año está dentro de lo que busca y el precio no pasa en más de un 10 % su presupuesto.</p>
+        <p>Vos aprobás el mensaje y el asistente le escribe por donde había consultado.</p></div></details>
+      ${ya.length ? `<h2 class="coin-tit">Entraron y alguien los había pedido</h2><div class="coin-grid">${ya.map((x) => tarjeta(x, true)).join('')}</div>` : ''}
+      ${pronto.length ? `<h2 class="coin-tit">En preparación, con gente esperando</h2><div class="coin-grid">${pronto.map((x) => tarjeta(x, false)).join('')}</div>` : ''}
+      <div class="coin-bajo"><section class="caja"><div class="cab-caja"><h2>Todavía sin auto</h2><span class="mono">${esperan.length} · del más reciente al más viejo</span></div>
+          ${esperan.length ? `<ol class="coin-lista">${esperan.map((p) => filaPedido(p, null)).join('')}</ol>` : '<p class="vacio">Todos los pedidos ya tienen auto.</p>'}</section>
+        <section class="caja"><h2>Lo más buscado</h2>${Object.entries(cuenta).sort((x, y) => y[1] - x[1]).map(([k, v]) => dato(esc(k), `${v} ${v === 1 ? 'pedido' : 'pedidos'}`)).join('')}
+          <p class="nota">Sirve para decidir qué conviene comprar o tomar como parte de pago.</p></section></div>`;
+  };
+  // Manda el aviso aprobado; si la persona tiene chat, el mensaje queda en la conversación.
+  function avisar(p, a, txt) {
+    S.avisados[p.id] = ahora();
+    const c = p.chat && S.chats.find((x) => x.id === p.chat);
+    if (c) {
+      c.mensajes.push({ de: 'asis', txt: String(txt).trim().slice(0, 600) || textoAviso(p, a), hora: ahora(), fecha: 'Hoy' });
+      c.hora = ahora(); c.ficha.historial.push(['hoy ' + ahora(), `Aviso: entró ${nombreAuto(a)}`]);
+      const i = S.interesados.find((x) => x.chat === c.id); if (i) i.proximo = `Avisado: entró ${a.modelo} ${a.anio}`;
+    }
+    guardar(); aviso(`Aviso enviado a ${p.nombre}`);
+  }
+
   // ----- Equipo: reparto por rendimiento -----
   V.equipo = () => {
     const r = ranking();
@@ -724,8 +802,11 @@ ${otros}`;
 
   // ----- Configuración (ruedita) -----
   V.configuracion = (param) => {
-    if (['bitacora', 'instrucciones', 'conexiones'].includes(param)) S.cfgSub = param;
-    const sub = subtabs(S.cfgSub, [['bitacora', 'Bitácora del asistente'], ['instrucciones', 'Instrucciones del asistente'], ['conexiones', 'Conexiones']], 'cfgsub');
+    const grande = NIVEL[S.tamano] >= 3;
+    if (['bitacora', 'instrucciones', 'conexiones', 'equipo'].includes(param)) S.cfgSub = param;
+    if (S.cfgSub === 'equipo' && !grande) S.cfgSub = 'bitacora';
+    const sub = subtabs(S.cfgSub, [['bitacora', 'Bitácora del asistente'], ['instrucciones', 'Instrucciones del asistente'], ['conexiones', 'Conexiones'], ...(grande ? [['equipo', 'Equipo y reparto']] : [])], 'cfgsub');
+    if (S.cfgSub === 'equipo') return sub + V.equipo();
     if (S.cfgSub === 'instrucciones') return sub + `<section class="caja"><div class="cab-caja"><h2>Cómo habla y qué hace el asistente</h2><span class="mono">se puede editar</span></div>
         <textarea id="prompt" class="prompt" rows="18" aria-label="Instrucciones del asistente">${esc(S.prompt)}</textarea>
         <div class="acciones" style="margin-top:10px"><button class="btn" data-accion="guardar-prompt">Guardar</button><button class="btn sec" data-accion="restaurar-prompt">Volver al original</button></div>
@@ -746,7 +827,7 @@ ${otros}`;
     document.title = tab.t + ' · Cuadra';
     $('#usuario').innerHTML = `${avatar(D.usuario.nombre, 34)}<span>${esc(D.usuario.nombre)}<small>${esc(D.usuario.rol)}</small></span>`;
     $('#ruedita').classList.toggle('on', id === 'configuracion');
-    const cuenta = (t) => t.id === 'conversaciones' ? S.chats.reduce((a, c) => a + c.noLeidos, 0) : 0;
+    const cuenta = (t) => t.id === 'conversaciones' ? S.chats.reduce((a, c) => a + c.noLeidos, 0) : t.id === 'coincidencias' ? porAvisar() : 0;
     $('#nav').innerHTML = vis.map((t) => `<a class="tab ${t.id === id ? 'on' : ''}" href="#/${t.id}" ${t.id === id ? 'aria-current="page"' : ''}>${icono(t, t.id === id)}${t.t}${cuenta(t) ? `<span class="cuenta">${cuenta(t)}</span>` : ''}</a>`).join('');
     const enBarra = vis.length > 5 ? vis.slice(0, 4) : vis;
     const enMas = !enBarra.some((t) => t.id === id);
@@ -762,13 +843,15 @@ ${otros}`;
   // ---------- Eventos ----------
   const c0 = () => S.chats.find((x) => x.id === S.chatSel);
   document.addEventListener('click', (e) => {
+    const wa = $('#wa');
+    if (wa && !e.target.closest('#rapidas,[data-accion="rapidas"]')) wa.classList.remove('con-rapidas');
     const b = e.target.closest('button,[data-chat]');
     if (!b) return;
     const d = b.dataset;
     if (d.tamano) { S.tamano = d.tamano; guardar(); aviso(`Plan ${b.textContent}: ${visibles().length} pestañas`); render(); return; }
     if (d.chat) { const c = S.chats.find((x) => x.id === d.chat); c.noLeidos = 0; S.chatSel = d.chat; guardar(); location.hash = '#/conversaciones/' + d.chat; return; }
     if (d.filtro) { S.filtro = d.filtro; guardar(); render(); return; }
-    if (d.rapida) { const t = $('#texto'); t.value = d.rapida; t.focus(); return; }
+    if (d.rapida) { const t = $('#texto'); t.value = d.rapida; t.focus(); $('#wa').classList.remove('con-rapidas'); return; }
     if (d.intfiltro) { S.intFiltro = d.intfiltro; guardar(); if (location.hash !== '#/interesados') location.hash = '#/interesados'; else render(); return; }
     if (d.intvista) { S.intVista = d.intvista; guardar(); render(); return; }
     if (d.avanzar) {
@@ -811,6 +894,39 @@ ${otros}`;
       c.ficha.historial.push(['hoy ' + ahora(), `Ficha enviada a ${vend(v)} por ${d.canal}`]);
       const i = S.interesados.find((x) => x.chat === c.id); if (i) i.vendedor = v;
       cerrarModal(); guardar(); aviso(`Listo: ${vend(v)} recibió la ficha por ${d.canal}`); render(); return;
+    }
+    if (d.avisar) {
+      const p = S.pedidos.find((x) => x.id === d.avisar), a = auto(d.auto);
+      modal(`<h3>Avisarle a ${esc(p.nombre)}</h3><p class="mono" style="margin-bottom:8px">Le llega por ${esc(p.canal)} · ${esc(p.tel)}. Lo podés cambiar antes de mandarlo.</p>
+        <textarea id="aviso-txt" class="nota-txt" rows="6" maxlength="600" aria-label="Mensaje">${esc(textoAviso(p, a))}</textarea>
+        <div class="acciones" style="margin-top:12px"><button class="btn" data-mandar="${p.id}" data-auto="${a.id}">Aprobar y enviar</button><button class="btn sec" data-cerrar>Cancelar</button></div>`);
+      return;
+    }
+    if (d.mandar) { avisar(S.pedidos.find((x) => x.id === d.mandar), auto(d.auto), $('#aviso-txt').value); cerrarModal(); render(); return; }
+    if (d.avisartodos) {
+      const a = auto(d.avisartodos), l = S.pedidos.filter((p) => encaja(a, p) && !S.avisados[p.id]);
+      modal(`<h3>Avisar a los ${l.length}</h3><p class="mono" style="margin-bottom:10px">A cada uno le llega el mensaje con su nombre. Por ejemplo:</p>
+        <div class="msg cli" style="max-width:100%;background:var(--papel)">${esc(textoAviso(l[0], a))}</div>
+        <div class="acciones" style="margin-top:14px"><button class="btn" data-mandartodos="${a.id}">Aprobar y enviar a los ${l.length}</button><button class="btn sec" data-cerrar>Cancelar</button></div>`);
+      return;
+    }
+    if (d.mandartodos) {
+      const a = auto(d.mandartodos), l = S.pedidos.filter((p) => encaja(a, p) && !S.avisados[p.id]);
+      l.forEach((p) => avisar(p, a, textoAviso(p, a))); cerrarModal(); aviso(`Aviso enviado a los ${l.length}`); render(); return;
+    }
+    if (d.listo) {
+      const a = auto(d.listo); a.estado = 'Disponible'; S.listos.push(a.id);
+      D.preparacion = D.preparacion.filter((p) => p.auto !== a.id);
+      const n = S.pedidos.filter((p) => encaja(a, p)).length;
+      guardar(); aviso(`${nombreAuto(a)} ya está en stock: ${n} ${n === 1 ? 'pedido coincide' : 'pedidos coinciden'}`); render(); return;
+    }
+    if (d.pedido) {
+      const p = S.pedidos.find((x) => x.id === d.pedido);
+      if (p.chat) { location.hash = '#/conversaciones/' + p.chat; return; }
+      modal(`<div class="ficha-top">${avatar(p.nombre, 56)}<div><h3>${esc(p.nombre)}</h3><span class="mono">${esc(p.tel)} · ${esc(p.canal)}</span></div></div>
+        <section class="ficha-bloque" style="margin-top:12px"><span class="lbl">Pidió sin stock</span>${dato('Busca', busca(p))}${dato('Hasta', plata(p.presupuesto))}${dato('Preguntó', hace(p.dias))}${dato('Nota', p.nota || '—')}${dato('Aviso', S.avisados[p.id] ? 'Enviado ' + S.avisados[p.id] : 'Todavía no')}</section>
+        <div class="acciones" style="margin-top:14px"><button class="btn sec" data-cerrar>Cerrar</button></div>`);
+      return;
     }
     if (d.ok) { aviso(d.ok); return; }
     const acc = d.accion;
@@ -855,6 +971,7 @@ ${otros}`;
       c.mensajes.push({ de: 'asis', txt: `Hola ${primerNombre(c.nombre)}, cómo va? ${a ? `El ${a.modelo} sigue disponible. ` : ''}Si querés, te espero en la agencia esta semana para que lo veas. Qué día te queda bien?`, hora: ahora(), fecha: 'Hoy' });
       guardar(); aviso('Seguimiento enviado'); render();
     }
+    else if (acc === 'rapidas') $('#wa').classList.toggle('con-rapidas');
     else if (acc === 'volver') location.hash = '#/conversaciones';
     else if (acc === 'ficha') $('#wa').classList.toggle('con-ficha');
     else if (acc === 'usar-tasa') aviso('Tasación guardada como parte de pago');
@@ -946,7 +1063,11 @@ ${otros}`;
         publicada: [], estado: x.get('estado'), combustible: x.get('combustible'), consultas: 0, sinFoto: true, patente: txt('patente', 9).toUpperCase() };
       (S.autosNuevos = S.autosNuevos || []).push(a);
       D.stock.unshift(a); D.patentes[a.id] = a.patente;
-      cerrarModal(); guardar(); render(); aviso(`${a.marca} ${a.modelo} agregado al stock`);
+      cerrarModal(); guardar();
+      // Si alguien lo había pedido, se va directo a Coincidencias.
+      const n = S.pedidos.filter((p) => encaja(a, p)).length;
+      if (n) { location.hash = '#/coincidencias'; aviso(`${a.marca} ${a.modelo} agregado: ${n} ${n === 1 ? 'pedido coincide' : 'pedidos coinciden'}`); }
+      else { render(); aviso(`${a.marca} ${a.modelo} agregado al stock`); }
     }
     if (f.id === 'nueva-op') {
       const x = new FormData(f);
