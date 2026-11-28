@@ -19,7 +19,7 @@
     tamano: 'mediana', chatSel: 'c2', filtro: 'todos', busca: '', papelSel: 'p1', stockSub: 'lista', plataSub: 'caja', cfgSub: 'bitacora',
     intVista: 'lista', intFiltro: 'todos', tipo: 'todos', parados: false, ronda: 0, simuladas: 0, buscaAmigos: '', amigoSel: 'sur',
     buscaDeudor: '', deudorSel: 'v2', mesSel: 'Octubre', catFiltro: 'Todas',
-    chats: copia(D.chats), interesados: copia(D.interesados), perdidos: copia(D.perdidos), pedidos: copia(D.pedidos), avisados: {}, listos: [], papeles: copia(D.papeles), cobros: copia(D.cobros),
+    chats: copia(D.chats), interesados: copia(D.interesados), perdidos: copia(D.perdidos), pedidos: copia(D.pedidos), agente: [], avisados: {}, listos: [], papeles: copia(D.papeles), cobros: copia(D.cobros),
     movimientos: copia(D.caja.movimientos), categorias: copia(D.caja.categorias), prompt: D.prompt, conexiones: copia(D.conexiones),
     tasa: { marca: 'Fiat', modelo: 'Palio', anio: 2014, km: 110000, estado: 'Bueno' }
   });
@@ -817,16 +817,67 @@ ${otros}`;
       <ol class="bitacora">${D.bitacora.map(([h, t, d, c]) => `<li><span class="mono">${esc(h)}</span><div><b>${esc(t)}</b><span>${esc(d)}</span></div><a class="btn sec chico" href="#/conversaciones/${c}">Ver chat</a></li>`).join('')}</ol></section>`;
   };
 
+  // ----- Probar agente: simulador de WhatsApp con el asistente real (vos sos el comprador) -----
+  const EJEMPLOS = ['hola, sigue disponible el 208?', 'buenas, la hilux la financian?', 'tengo un corsa 2012 para entregar, que tienen?', 'me pasas fotos del gol?'];
+  function burbujaSim(m, cola) {
+    const yo = m.de === 'cli';
+    const cuerpo = m.tipo === 'foto' ? `<span class="msg-foto">${foto(auto(m.auto))}</span><span class="pie">${esc(nombreAuto(auto(m.auto)))}</span>` : esc(m.txt);
+    return `<div class="msg ${yo ? 'yo' : 'cli'} ${cola ? 'cola' : ''} ${m.tipo === 'foto' ? 'con-foto' : ''}">${cuerpo}<span class="meta">${esc(m.hora)}${yo ? '<span class="tilde leido">✓✓</span>' : ''}</span></div>`;
+  }
+  V.agente = () => {
+    let antes = '';
+    const msgs = S.agente.map((m) => { const c = m.de !== antes; antes = m.de; return burbujaSim(m, c); }).join('');
+    return `<div class="sim">
+      <div class="sim-tel wa">
+        <div class="wa-centro-cab"><span class="sim-logo" aria-hidden="true">${iso(22, '#fff', '#FF6B3D', [3])}</span>
+          <span class="wa-quien"><span class="med"><b>${esc(D.agencia)}</b><small class="${S._simEscribe ? 'escribe' : ''}">${S._simEscribe ? 'escribiendo…' : 'en línea'}</small></span></span>
+          <button class="wa-ico" data-accion="sim-reiniciar" title="Empezar de nuevo" aria-label="Empezar de nuevo">${svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/>')}</button></div>
+        <div class="wa-msgs" id="msgs"><span class="fecha-sep">Hoy</span>${msgs || '<div class="msg-sis">Escribí como si fueras un comprador. Te contesta el agente de la agencia.</div>'}${S._simEscribe ? '<div class="escribiendo sim-esc"><i></i><i></i><i></i></div>' : ''}</div>
+        ${S.agente.length ? '' : `<div class="sim-ejemplos">${EJEMPLOS.map((t) => `<button data-ejemplo="${esc(t)}">${esc(t)}</button>`).join('')}</div>`}
+        <div class="wa-pie"><form class="wa-escribir" id="sim-escribir"><input id="sim-texto" placeholder="Escribí un mensaje" autocomplete="off" aria-label="Mensaje"><button class="wa-enviar" aria-label="Enviar">${ICO.enviar}</button></form></div>
+      </div>
+      <aside class="caja sim-info"><h2>Probar agente</h2>
+        <p>Vos sos el comprador. Contesta el agente de verdad, con el stock y las reglas de la agencia.</p>
+        <ul><li>Primero te pregunta el nombre.</li><li>Responde por los autos del stock, con precio y kilómetros.</li><li>Manda fotos cuando se las pedís.</li><li>Se acuerda de toda la charla (queda guardada en la base de datos).</li><li>Si no sabe algo, dice «dejame chequear, todavía no tengo esa información».</li><li>Te califica y te ofrece venir a verlo, con dos horarios.</li></ul>
+        <div class="acciones"><button class="btn sec chico" data-accion="sim-reiniciar">Empezar de nuevo</button></div></aside>
+    </div>`;
+  };
+  // El agente corre en Supabase (función «agente»): ahí están la clave de OpenRouter, las instrucciones y la memoria.
+  // Esta clave es la pública (anon) del proyecto: solo sirve para llamar a la función.
+  const AGENTE_URL = 'https://drixxnsgskxkuatwrdhy.supabase.co/functions/v1/agente';
+  const AGENTE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRyaXh4bnNnc2t4a3VhdHdyZGh5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU2MzkwNTMsImV4cCI6MjExMTIxNTA1M30.brY1dzLr2_0IsmyEfX_2RPcNUs9h-zxykye5c1EwS3c';
+  async function enviarSim(txt) {
+    txt = String(txt || '').trim();
+    if (!txt || S._simEscribe) return;
+    S.agente.push({ de: 'cli', txt: txt.slice(0, 600), hora: ahora() });
+    S._simEscribe = true; guardar(); render();
+    let partes = [];
+    try {
+      const res = await fetch(AGENTE_URL, { method: 'POST', headers: { Authorization: 'Bearer ' + AGENTE_ANON, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conversacion: S.agenteConv || null, mensaje: txt }) });
+      const j = await res.json();
+      if (j.conversacion) S.agenteConv = j.conversacion;
+      partes = (j.mensajes || []).map((m) => (m.tipo === 'foto' && auto(m.auto) ? { de: 'asis', tipo: 'foto', auto: m.auto } : { de: 'asis', txt: m.txt }));
+    } catch (e) { partes = [{ de: 'asis', txt: 'Uh, se me cortó un segundo. Me lo repetís?' }]; }
+    partes.forEach((p, k) => setTimeout(() => {
+      S.agente.push({ ...p, hora: ahora() });
+      if (k === partes.length - 1) S._simEscribe = false;
+      guardar(); if (location.hash.startsWith('#/agente')) render();
+    }, 400 + k * 900));
+    if (!partes.length) { S._simEscribe = false; render(); }
+  }
+
   // ---------- Render y navegación ----------
   function ruta() { const [, id, param] = (location.hash || '#/inicio').split('/'); return { id: id || 'inicio', param }; }
   function render() {
     let { id, param } = ruta();
     const vis = visibles();
-    if (id !== 'configuracion' && !vis.some((t) => t.id === id)) { id = 'inicio'; param = undefined; }
-    const tab = TABS.find((t) => t.id === id) || { id: 'configuracion', t: 'Configuración' };
+    if (id !== 'configuracion' && id !== 'agente' && !vis.some((t) => t.id === id)) { id = 'inicio'; param = undefined; }
+    const tab = TABS.find((t) => t.id === id) || (id === 'agente' ? { id, t: 'Probar agente' } : { id: 'configuracion', t: 'Configuración' });
     document.title = tab.t + ' · Cuadra';
     $('#usuario').innerHTML = `${avatar(D.usuario.nombre, 34)}<span>${esc(D.usuario.nombre)}<small>${esc(D.usuario.rol)}</small></span>`;
     $('#ruedita').classList.toggle('on', id === 'configuracion');
+    $('#probar').classList.toggle('on', id === 'agente');
     const cuenta = (t) => t.id === 'conversaciones' ? S.chats.reduce((a, c) => a + c.noLeidos, 0) : t.id === 'coincidencias' ? porAvisar() : 0;
     $('#nav').innerHTML = vis.map((t) => `<a class="tab ${t.id === id ? 'on' : ''}" href="#/${t.id}" ${t.id === id ? 'aria-current="page"' : ''}>${icono(t, t.id === id)}${t.t}${cuenta(t) ? `<span class="cuenta">${cuenta(t)}</span>` : ''}</a>`).join('');
     const enBarra = vis.length > 5 ? vis.slice(0, 4) : vis;
@@ -836,8 +887,9 @@ ${otros}`;
     $('#tamanos').innerHTML = [['chica', 'Chica'], ['mediana', 'Mediana'], ['grande', 'Grande']].map(([k, l]) => `<button data-tamano="${k}" class="${S.tamano === k ? 'on' : ''}" aria-pressed="${S.tamano === k}">${l}</button>`).join('');
     const vista = $('#vista');
     vista.classList.toggle('sin-pad', id === 'conversaciones');
+    if (id === 'agente') { const t = $('#sim-texto'); if (t) t.focus(); }
     vista.innerHTML = (BAJADA[id] ? `<div class="cab-pag"><h1>${esc(tab.t)}</h1><span>${esc(BAJADA[id])}</span></div>` : '') + V[id](param);
-    if (id === 'conversaciones') { const m = $('#msgs'); if (m) m.scrollTop = m.scrollHeight; }
+    if (id === 'conversaciones' || id === 'agente') { const m = $('#msgs'); if (m) m.scrollTop = m.scrollHeight; }
   }
 
   // ---------- Eventos ----------
@@ -928,6 +980,7 @@ ${otros}`;
         <div class="acciones" style="margin-top:14px"><button class="btn sec" data-cerrar>Cerrar</button></div>`);
       return;
     }
+    if (d.ejemplo) { enviarSim(d.ejemplo); return; }
     if (d.ok) { aviso(d.ok); return; }
     const acc = d.accion;
     if (!acc) return;
@@ -971,6 +1024,7 @@ ${otros}`;
       c.mensajes.push({ de: 'asis', txt: `Hola ${primerNombre(c.nombre)}, cómo va? ${a ? `El ${a.modelo} sigue disponible. ` : ''}Si querés, te espero en la agencia esta semana para que lo veas. Qué día te queda bien?`, hora: ahora(), fecha: 'Hoy' });
       guardar(); aviso('Seguimiento enviado'); render();
     }
+    else if (acc === 'sim-reiniciar') { S.agente = []; S.agenteConv = null; S._simEscribe = false; guardar(); render(); }
     else if (acc === 'rapidas') $('#wa').classList.toggle('con-rapidas');
     else if (acc === 'volver') location.hash = '#/conversaciones';
     else if (acc === 'ficha') $('#wa').classList.toggle('con-ficha');
@@ -1032,6 +1086,7 @@ ${otros}`;
     e.preventDefault();
     const f = e.target;
     if (f.id === 'escribir') enviar($('#texto').value);
+    if (f.id === 'sim-escribir') enviarSim($('#sim-texto').value);
     if (f.id === 'tasar') {
       const x = new FormData(f);
       const km = parseInt(String(x.get('km')).replace(/\D/g, ''), 10);
